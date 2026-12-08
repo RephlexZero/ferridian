@@ -1,11 +1,13 @@
-# Nightly deep checks (§5): the slow tools that would blow the per-PR budget.
-# Failures here are investigation tickets, not merge blockers.
+# Weekly deep checks (§5): the slow tools that would blow the per-PR budget.
+# Failures here are investigation tickets, not merge blockers. Weekly rather
+# than nightly: the code moves in bursts, and a week's delay on a UB or
+# sync-hazard report costs less than seven runs of three slow jobs.
 
 name: nightly
 
 on:
   schedule:
-    - cron: "0 3 * * *"
+    - cron: "0 3 * * 0"
   workflow_dispatch:
 
 env:
@@ -21,9 +23,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: miri
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: miri
       - run: >
           cargo +nightly miri test
           -p ferridian-pack-format
@@ -39,9 +38,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: rust-src
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: asan
       - name: Tests under ASan/LSan
         env:
           RUSTFLAGS: -Zsanitizer=address
@@ -62,20 +58,27 @@ jobs:
       - uses: actions/checkout@v5
         with:
           lfs: true
-      - name: Build pinned Mesa image
-        run: docker build -f ci/mesa.Dockerfile -t ferridian-mesa:ci .
+      - uses: docker/setup-buildx-action@v3
+      - name: Build pinned Mesa image (from ci.yml's cache)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ci/mesa.Dockerfile
+          tags: ferridian-mesa:ci
+          load: true
+          cache-from: type=gha,scope=mesa
       - name: GPU tests with sync validation (any message fails)
         run: |
           cat > vk_layer_settings.txt <<'EOF'
           khronos_validation.validate_sync = true
           khronos_validation.syncval_shader_accesses_heuristic = true
           EOF
-          docker run --rm -v "$PWD:/work" -w /work \
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/work" -w /work \
             -e FERRIDIAN_GPU_TESTS=1 \
             -e VK_LAYER_SETTINGS_PATH=/work/vk_layer_settings.txt \
             -e FERRIDIAN_FENCE_TIMEOUT_S=300 \
             ferridian-mesa:ci \
-            bash -ec 'rustup show >/dev/null; cargo test -p ferridian-testkit -p ferridian-vk-layer'
+            bash -ec 'cargo test -p ferridian-testkit -p ferridian-vk-layer'
       - name: Upload failing renders + heatmaps
         if: failure()
         uses: actions/upload-artifact@v6
@@ -101,8 +104,15 @@ jobs:
       - uses: actions/checkout@v5
         with:
           lfs: true
-      - name: Build pinned Mesa image
-        run: docker build -f ci/mesa.Dockerfile -t ferridian-mesa:ci .
+      - uses: docker/setup-buildx-action@v3
+      - name: Build pinned Mesa image (from ci.yml's cache)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ci/mesa.Dockerfile
+          tags: ferridian-mesa:ci
+          load: true
+          cache-from: type=gha,scope=mesa
       - name: GPU tests with GPU-assisted validation (any message fails)
         # Instrumented shaders on lavapipe run tens of times slower: the
         # full-frame diagnostics overran the default 10 s fence wait.
@@ -110,12 +120,12 @@ jobs:
           cat > vk_layer_settings.txt <<'EOF'
           khronos_validation.validate_gpu_based = GPU_BASED_GPU_ASSISTED
           EOF
-          docker run --rm -v "$PWD:/work" -w /work \
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/work" -w /work \
             -e FERRIDIAN_GPU_TESTS=1 \
             -e VK_LAYER_SETTINGS_PATH=/work/vk_layer_settings.txt \
             -e FERRIDIAN_FENCE_TIMEOUT_S=300 \
             ferridian-mesa:ci \
-            bash -ec 'rustup show >/dev/null; cargo test -p ferridian-testkit -p ferridian-vk-layer'
+            bash -ec 'cargo test -p ferridian-testkit -p ferridian-vk-layer'
       - name: Upload failing renders + heatmaps
         if: failure()
         uses: actions/upload-artifact@v6

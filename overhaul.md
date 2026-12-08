@@ -142,13 +142,13 @@ verification pass rather than as a drive-by.
 
 ### 4.3 Containers — final position
 
-Exactly **one** image (`ci/mesa.Dockerfile`): pinned Mesa/lavapipe, pushed to GHCR, bumped deliberately with a baseline re-blessing PR. Reason: golden-image tests are only meaningful against a pinned rasteriser.
+Exactly **one** image (`ci/mesa.Dockerfile`): pinned Mesa/lavapipe (an Ubuntu archive snapshot), bumped deliberately with a baseline re-blessing PR. Reason: golden-image tests are only meaningful against a pinned rasteriser.
 
 - **Linux dev (primary):** devcontainer on that same image → dev/CI parity; lavapipe default; mount `/dev/dri` for real-GPU (trivial on Mesa/AMD — no nvidia-toolkit ceremony). Claude Code sessions run sandboxed inside it.
 - **Windows dev:** native, no container. Same `mise run *` commands. Its job: MSVC build + real Windows driver behaviour (untestable in a container anyway). **Never** WSL2-for-Vulkan (Dozen is incomplete and will mislead).
 - **CI:** container for render jobs; plain runners otherwise.
 
-> ✅ **Status:** `ci/mesa.Dockerfile` + devcontainer implemented and verified locally (Mesa 25.2.8, VVL 1.3.275, slangc 2026.13, lavapipe boots under VVL). `container.yml` pushes the GHCR pin on Dockerfile change; the CI gpu job builds the image inline until the first pushed tag exists.
+> ✅ **Status:** `ci/mesa.Dockerfile` + devcontainer implemented and verified locally (Mesa 25.2.8, VVL 1.3.275, slangc 2026.13, lavapipe boots under VVL). The pin is the `UBUNTU_SNAPSHOT` the Dockerfile installs from; CI builds the image through the Actions cache rather than pulling a pushed tag.
 
 ---
 

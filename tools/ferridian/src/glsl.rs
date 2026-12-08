@@ -114,7 +114,7 @@ pub fn vanilla_root(repo: &Repo) -> anyhow::Result<PathBuf> {
         zip::ZipArchive::new(file).with_context(|| format!("reading {}", jar.display()))?;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
-        let name = entry.name().to_owned();
+        let name = entry.name()?.into_owned();
         if !name.starts_with("assets/minecraft/shaders/")
             || name.ends_with('/')
             || name.contains("..")

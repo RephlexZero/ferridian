@@ -1,0 +1,33 @@
+# Supply-chain gates: cargo-deny (advisories, licences, bans, sources) and
+# cargo-vet. Only when dependencies change, plus weekly so a newly published
+# advisory against an unchanged lockfile still surfaces.
+
+name: supply-chain
+
+on:
+  push:
+    branches: [main]
+    paths: ["Cargo.lock", "**/Cargo.toml", "deny.toml", "supply-chain/**", ".github/workflows/supply-chain.yml"]
+  pull_request:
+    paths: ["Cargo.lock", "**/Cargo.toml", "deny.toml", "supply-chain/**", ".github/workflows/supply-chain.yml"]
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: supply-chain-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-vet
+      - run: cargo deny check
+      - run: cargo vet check

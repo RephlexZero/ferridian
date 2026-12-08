@@ -1,4 +1,4 @@
-# Upstream breakage detection (§5): poll Mojang's version manifest every 6 h.
+# Upstream breakage detection (§5): poll Mojang's version manifest daily.
 # Exit 3 from `upstream-watch poll`/`diff` means "changes found, act on it".
 #
 # On a new version this job downloads its (unobfuscated) client jar, derives
@@ -14,7 +14,7 @@ name: upstream-watch
 
 on:
   schedule:
-    - cron: "0 */6 * * *"
+    - cron: "0 6 * * *"
   workflow_dispatch:
 
 permissions:
@@ -26,8 +26,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: upstream-watch
       - name: Poll Mojang version manifest
         id: poll
         run: |
