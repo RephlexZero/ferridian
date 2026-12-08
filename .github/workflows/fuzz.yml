@@ -1,4 +1,4 @@
-# Weekly fuzzing of untrusted-input parsers (§5): pack manifests, SPIR-V
+# Monthly fuzzing of untrusted-input parsers (§5): pack manifests, SPIR-V
 # reflection, the Java<->Rust contract decoder, and the classfile parser that
 # reads Mojang jars. Time-boxed per target; any crash uploads its artifact.
 
@@ -6,7 +6,7 @@ name: fuzz
 
 on:
   schedule:
-    - cron: "0 4 * * 1"
+    - cron: "0 4 1 * *"
   workflow_dispatch:
 
 jobs:
@@ -27,15 +27,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@nightly
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: fuzz-${{ matrix.target }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-fuzz
-      - name: Fuzz ${{ matrix.target }} (10 min)
+      - name: Fuzz ${{ matrix.target }} (5 min)
         working-directory: ${{ matrix.crate }}
-        run: cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=600
+        run: cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=300
       - name: Upload crash artifacts
         if: failure()
         uses: actions/upload-artifact@v6

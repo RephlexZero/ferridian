@@ -1,19 +1,27 @@
 # The single container image (§4.3): golden-render CI job AND the devcontainer
 # base, so dev and CI see the same rasteriser.
 #
-# Pinning model: the *pushed image* is the pin. .github/workflows/container.yml
-# builds this file, records the resolved Mesa/VVL versions in the image
-# (/etc/ferridian-pins.txt) and pushes an immutable date tag to GHCR; CI and
-# baselines reference that tag. Bumping Mesa = rebuild + re-bless goldens in
-# one deliberate PR (see goldens/README.md).
+# Pinning model: the Ubuntu archive snapshot is the pin. Every apt package
+# comes from snapshot.ubuntu.com as it stood at UBUNTU_SNAPSHOT, so a rebuild
+# next year installs the same Mesa and VVL as one today, and the rasteriser
+# the goldens were blessed on is reproducible without a pushed image. CI
+# builds this file through the Actions cache (ci.yml). The resolved versions
+# are recorded in /etc/ferridian-pins.txt. Bumping Mesa = move the snapshot +
+# re-bless goldens in one deliberate PR (see goldens/README.md).
 
 FROM ubuntu:24.04
 
 ARG SLANG_VERSION=2026.13
+# mesa-vulkan-drivers 25.2.8-0ubuntu0.24.04.5, VVL 1.3.275.0-1.
+ARG UBUNTU_SNAPSHOT=20261207T000000Z
 ARG DEBIAN_FRONTEND=noninteractive
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl git git-lfs xz-utils unzip zip \
+# snapshot.ubuntu.com is HTTPS-only, so CA certificates come first, from the
+# live archive (they don't touch rendering); everything else from the snapshot.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get update --snapshot "${UBUNTU_SNAPSHOT}" \
+    && apt-get install --snapshot "${UBUNTU_SNAPSHOT}" -y --no-install-recommends \
+        curl git git-lfs xz-utils unzip zip \
         build-essential pkg-config cmake \
         libvulkan1 libvulkan-dev vulkan-tools vulkan-validationlayers \
         mesa-vulkan-drivers \
@@ -71,6 +79,13 @@ RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
     # otherwise land root-owned and unwritable by the ubuntu user).
     && mkdir -p "$CARGO_HOME/registry" \
     && chmod -R a+rwX "$RUSTUP_HOME" "$CARGO_HOME"
+
+# Bake in the toolchain rust-toolchain.toml pins, so a run doesn't download
+# it on first use (in CI, that was every run). Bumping the pin rebuilds from
+# here down.
+COPY rust-toolchain.toml /tmp/toolchain/rust-toolchain.toml
+RUN cd /tmp/toolchain && rustup toolchain install \
+    && chmod -R a+rwX "$RUSTUP_HOME" && rm -rf /tmp/toolchain
 
 # Runtime dir some display plumbing expects when running windowed.
 RUN mkdir -p /tmp/runtime-dir && chmod 1777 /tmp/runtime-dir

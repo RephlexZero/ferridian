@@ -12,3 +12,4 @@
 /packs/**/.ferridian
 /.claude
 /.githooks
+/.cargo-registry

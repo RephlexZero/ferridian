@@ -6,6 +6,7 @@ exclude = [
   "target/**",
   "**/target/**",
   ".claude/**",
+  ".cargo-registry/**",
 ]
 
 [formatting]

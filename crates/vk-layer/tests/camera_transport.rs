@@ -224,6 +224,8 @@ public final class PackControlProbe {{
     );
     let run = Command::new("java")
         .arg("-Dstdout.encoding=UTF-8")
+        // JDKs before 19 ignore stdout.encoding; this is the older spelling.
+        .arg("-Dsun.stdout.encoding=UTF-8")
         .arg("-cp")
         .arg(&workdir)
         .arg("PackControlProbe")
