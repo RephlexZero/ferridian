@@ -1,0 +1,28 @@
+# Views `ferridian capture` takes (in the dev save), and `ferridian diff`
+# compares. `ferridian capture --golden` records the reference set in
+# goldens/; after a change, `ferridian capture && ferridian diff golden`.
+#
+# time: day ticks (6000 noon, 12300 sunset, 18000 midnight)
+# at:   "x,z" (stands on the ground there), "x,y,z", "nether:x,z", "water:x,z"
+# flags: rain, hand (show the HUD and hand), mobs, third, ground
+
+[[shot]]
+name = "noon"
+time = 6000
+yaw = -60
+pitch = 10
+at = "0,-400"
+
+[[shot]]
+name = "sunset"
+time = 12300
+yaw = 90
+pitch = 6
+at = "0,-400"
+
+[[shot]]
+name = "forest"
+time = 4000
+yaw = -30
+pitch = 4
+at = "800,800"

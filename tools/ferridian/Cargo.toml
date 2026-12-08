@@ -1,0 +1,32 @@
+[package]
+name = "ferridian"
+description = "The Ferridian shader-pack toolchain: new, check, build, dev, debug, capture, diff, doctor"
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "ferridian"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+ferridian-contract = { workspace = true }
+ferridian-engine = { workspace = true }
+ferridian-pack-compiler = { workspace = true }
+ferridian-pack-format = { workspace = true }
+png = { workspace = true }
+ring = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha1_smol = { workspace = true }
+toml = { workspace = true }
+ureq = { workspace = true }
+zip = { workspace = true }

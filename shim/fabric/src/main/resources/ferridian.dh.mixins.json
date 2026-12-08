@@ -1,0 +1,13 @@
+{
+    "required": false,
+    "minVersion": "0.8",
+    "package": "io.ferridian.shim.mixin.dh",
+    "plugin": "io.ferridian.shim.mixin.dh.DhMixinPlugin",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "BlazeDhMetaRendererMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

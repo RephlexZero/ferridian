@@ -1,0 +1,138 @@
+# Per-PR pipeline, fast-fail order (§5): lint -> build+test matrix ->
+# golden/GPU job in the pinned Mesa container -> supply-chain gates.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: taplo-cli@0.9.3,typos-cli
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: taplo fmt --check
+      - run: typos
+
+  test:
+    needs: lint
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - run: cargo nextest run --workspace
+      # GPU-gated testkit tests are skipped here (no ICD guarantees on plain
+      # runners); the gpu job below runs them against pinned lavapipe.
+
+  gpu:
+    needs: lint
+    runs-on: ubuntu-latest
+    # TODO(container.yml): switch to the immutable GHCR tag once the image
+    # workflow has pushed one; building inline keeps this green until then.
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Golden baselines live in git-lfs; the harness refuses to compare
+          # against un-smudged pointer files.
+          lfs: true
+      - name: Build pinned Mesa image
+        run: docker build -f ci/mesa.Dockerfile -t ferridian-mesa:ci .
+      - name: GPU + golden tests on lavapipe (validation errors fail)
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            -e FERRIDIAN_GPU_TESTS=1 \
+            ferridian-mesa:ci \
+            bash -ec 'rustup show >/dev/null; cargo test -p ferridian-testkit -p ferridian-vk-layer'
+      - name: Upload failing renders + heatmaps
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: golden-failures
+          path: target/golden-failures/
+          if-no-files-found: ignore
+      - name: Build packs with pinned slangc
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            ferridian-mesa:ci \
+            bash -ec 'rustup show >/dev/null;
+                      cargo run -p packc -- build packs/reference;
+                      cargo run -p packc -- build packs/ferrous'
+
+  shim:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          # Minecraft 26.x requires Java 25 (see shim/gradle.properties for
+          # the verified version set).
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "9.8.2"
+      - name: Build the shim against live Maven (core, fabric, neoforge)
+        run: gradle -p shim build
+      - name: Generated sources are current
+        # The shim is ~90% generated; a contract change without a matching
+        # regenerated shim must fail here, not at game load time.
+        run: |
+          cargo run -p shim-codegen
+          git diff --exit-code shim/core/src/main/generated
+
+  shim-neoforge:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          # Same JDK the Fabric leg uses (shim/gradle.properties) — NeoForge
+          # for Minecraft 26.x requires it too.
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "9.8.2"
+      - name: Build the NeoForge shim against live NeoForged Maven
+        # Isolated from the `shim` job above so a NeoForge/ModDevGradle-side
+        # break (a different Maven, a different Gradle plugin) reports
+        # against its own check rather than muddying the Fabric leg's.
+        run: gradle -p shim :neoforge:build
+
+  gates:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-vet
+      - run: cargo vet check
+      # Follow-up (README): cargo-semver-checks once a crate is actually
+      # published — every crate in the workspace is `publish = false` today.

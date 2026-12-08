@@ -1,0 +1,25 @@
+[package]
+name = "ferridian-testkit"
+description = "GPU test harness: lavapipe bootstrap where validation errors fail tests"
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+ash = { workspace = true }
+ferridian-vk-rt = { workspace = true }
+png = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+ferridian-contract = { workspace = true }
+ferridian-engine = { workspace = true }
+ferridian-pack-compiler = { workspace = true }
+ferridian-pack-format = { workspace = true }

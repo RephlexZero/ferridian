@@ -1,0 +1,19 @@
+{
+    "required": false,
+    "minVersion": "0.8",
+    "package": "io.ferridian.shim.mixin.sodium",
+    "plugin": "io.ferridian.shim.mixin.sodium.SodiumMixinPlugin",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "BlockRendererMixin",
+        "ChunkMeshBufferBuilderMixin",
+        "DefaultFluidRendererMixin",
+        "FullTQuadMixin",
+        "ResourcePackScannerMixin",
+        "ShaderChunkRendererMixin",
+        "SodiumWorldRendererAccessor"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

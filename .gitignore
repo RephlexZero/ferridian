@@ -1,0 +1,14 @@
+/target
+**/target
+/.gradle
+/shim/.gradle
+/shim/**/build
+/shim/**/run
+/docs/book
+/.DS_Store
+*.iml
+/packs/**/build
+# `ferridian` CLI state: check cache, dev channel, captures, editor reference
+/packs/**/.ferridian
+/.claude
+/.githooks

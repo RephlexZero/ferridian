@@ -1,0 +1,693 @@
+# ferrous — Ferridian's house pack: a screen-space atmospherics and grading
+# pipeline built strictly inside the capability surface documented in
+# docs/src/internals/pack-capabilities.md.
+#
+# A pack sees two images (`game_color`, already lit and composited;
+# `game_depth`, reversed-Z) and a 352-byte uniform block that now carries the
+# real view/projection/inverse-projection/previous-view-projection matrices
+# and the camera's world position this frame and last, alongside the original
+# sun/time/clip-plane scalars (`packs/ferrous/shaders/common.slang`'s
+# `Camera` struct). No
+# G-buffer, no texture assets, no blend state. Everything here is a
+# fullscreen triangle over those two images plus, now, a pack's own history
+# buffers and mip chains.
+#
+# What this pack now *does* have, and uses deliberately below: a pass can
+# choose its own resolution scale and intermediate pixel format
+# (`docs/src/internals/pack-capabilities.md`'s "Render targets" section), the
+# pack can declare named, range-checked constants that reach a shader as a
+# `[[vk::push_constant]]` struct ("Pack-declared constants" in the same doc),
+# and a pass can declare `history` on one of its own outputs to read its
+# previous frame's value back next frame ("Temporal capability" in the same
+# doc) — `ao_temporal`/`ao_temporal_depth` below are this pack's first use of
+# it, accumulating the AO estimate across frames instead of paying for it
+# fresh every one. And an intermediate can have a mip chain, each level
+# written by its own pass ("Render targets" again): the bloom below is a
+# downsample/upsample pyramid built on one. The comments below say, pass by pass, which of these this
+# pack reaches for and why.
+#
+# The graph is a DAG resolved by the engine from the resource edges below —
+# declaration order is documentation, not schedule.
+
+[pack]
+name = "ferrous"
+version = "0.1.0"
+authors = ["Ferridian contributors"]
+description = "Ferridian's house pack: real sun shadows, volumetric clouds, coloured torchlight, reflective water, ambient occlusion, bloom and light shafts."
+
+[requirements]
+tier = "baseline"
+
+# No sky or shadow pass here any more: the pack's geometry stage
+# (`resourcepack/`, GLSL core-shader overrides) draws the sky, casts real
+# shadow-map shadows and tonemaps before this chain ever sees `game_color`.
+# What is left for screen space is what screen space is good at — ambient
+# occlusion and bloom — plus a light finishing grade.
+
+# Depth-only ambient occlusion with guarded reconstructed normals. Reads
+# nothing but depth, because there is nothing else to read — no G-buffer, no
+# normal buffer, no material tap.
+#
+# `ao_mask` is a 0..1 scalar, always written as `ao.xxx`, always read back
+# as `.r` (by `ao_blur_h` next) — so it is `r8_unorm`, an eighth of
+# RGBA16F's bandwidth. It feeds a cross-bilateral filter rather than a
+# straight composite read, which is exactly the case worth extra scrutiny:
+# 8-bit banding survives a blur that averages *neighbours*, it does not
+# necessarily survive a blur that averages *repeated samples of the same
+# noisy estimate*. Measured on this pack's own golden fixture after the
+# move: `ferrous_pack_executes_end_to_end_on_a_real_device`'s cutout-comb
+# assertion (which exists specifically to bound reconstruction noise) held
+# well inside its existing tolerance, and the day/dusk/night goldens show no
+# visible new banding on the ground ramp, which is this fixture's smoothest
+# occlusion gradient. If a future retune of the AO curve ever produces a
+# slower, more uniform gradient where 8 bits does band, `r16_float` is the
+# one-line fallback this format enum exists to make cheap.
+#
+# The whole AO chain (`ssao` through `ao_temporal`) runs at half resolution,
+# a quarter of the pixels: at full resolution it was the largest single cost
+# in the post chain (0.36 ms of 0.92 at noon, 2560x1440, see
+# docs/src/internals/performance.md). Occlusion is low-frequency, and what
+# half resolution would lose at edges the composite gets back with a
+# depth-guided upsample (`ao_upsample` in common.slang). Each half-resolution
+# texel stands for the top-left full-resolution texel of its block
+# (`ao_half_res_uv`), so its depth is exact, not an average of a silhouette.
+[[pass]]
+name = "ssao"
+kind = "graphics"
+shader = "shaders/ssao.slang"
+inputs = ["game_depth"]
+outputs = ["ao_mask"]
+scale = "half"
+format = "r8_unorm"
+
+# Stashes this frame's own linear depth for `ao_temporal` to check next
+# frame's reprojection against — the depth half of disocclusion rejection.
+# Declared right after `ssao` (it only needs `game_depth`, available from the
+# start of the frame) so it schedules alongside the AO blur chain rather than
+# waiting on it; nothing about it depends on `ao_mask`/`ao_blurred`.
+# `r16_float`, not `r8_unorm`: this carries a linear-depth measurement in
+# view-space units (up to `far_plane`, hundreds of units on a real client),
+# not a 0..1 mask — a UNORM8 format would clamp it uselessly. Half
+# resolution with the rest of the AO chain; this frame's value is also the
+# depth the blur and the composite's upsample weigh each AO texel by.
+[[pass]]
+name = "ao_temporal_depth"
+kind = "graphics"
+shader = "shaders/ao_temporal_depth.slang"
+inputs = ["game_depth"]
+outputs = ["ao_depth_history"]
+history = ["ao_depth_history"]
+scale = "half"
+format = "r16_float"
+
+# Clean the AO up before anything reads it. `ssao` is a spiral rotated by a
+# per-pixel-and-per-frame hash, so `ao_mask` is a deliberately noisy estimate
+# and this filter is what makes its (now smaller — see ssao.slang's own
+# retuning note) per-frame tap count enough — an SSAO pass without one ships
+# its own sampling noise to the screen.
+#
+# Cross-bilateral rather than Gaussian: the taps are weighted by linear-depth
+# agreement with the centre, on the same edge model `ssao` uses, so occlusion
+# never crosses a silhouette or a cutout edge. Separable in two passes for the
+# usual quadratic-cost reason, which for a bilateral kernel is an
+# approximation and not an identity — ao_blur.slang says so and says why it is
+# accepted here.
+#
+# `ao_blurred_h`/`ao_blurred` carry the same 0..1 scalar shape as `ao_mask`
+# and get the same `r8_unorm` treatment for the same reason — a blur output
+# is not a different kind of value than its input.
+#
+# The edge signal is `ao_depth_history`, this frame's half-resolution linear
+# depth, rather than `game_depth`: the depth of exactly the texel each AO
+# value is for, already linear, and r16 at half resolution instead of d32 at
+# full.
+[[pass]]
+name = "ao_blur_h"
+kind = "graphics"
+shader = "shaders/ao_blur_h.slang"
+inputs = ["ao_mask", "ao_depth_history"]
+outputs = ["ao_blurred_h"]
+scale = "half"
+format = "r8_unorm"
+# Deliberately NO filter table. Both inputs must sample nearest: the bloom
+# filters' linear-sampling trick cannot apply to a bilateral kernel, because a
+# linear fetch blends two texels' occlusion before either texel's depth has
+# been consulted, which is exactly the bleed this pass exists to prevent.
+
+[[pass]]
+name = "ao_blur_v"
+kind = "graphics"
+shader = "shaders/ao_blur_v.slang"
+inputs = ["ao_blurred_h", "ao_depth_history"]
+outputs = ["ao_blurred"]
+scale = "half"
+format = "r8_unorm"
+
+# Temporal accumulation: blends this frame's (spatially filtered) estimate
+# with last frame's accumulated one, reprojected for camera motion and
+# rejected on disocclusion. See `shaders/ao_temporal.slang`'s own header for
+# the full reasoning (camera-only motion, the two rejection checks, the
+# blend) — this is the Tier 2 item `QUALITY-ROADMAP.md` calls the single
+# highest-leverage item on that page.
+#
+# `ao_history` is half resolution, like the rest of the chain, and, like
+# `ao_temporal_depth` above, uses `r16_float` rather than `r8_unorm`: it is an accumulator averaging
+# many already-quantized 8-bit samples together, and reducing noise is
+# exactly the situation where a smoother underlying gradient can start to
+# reveal 8-bit banding that a single noisy frame's dither happened to hide.
+# `composite` samples it with `nearest`: its upsample weighs the four
+# texels around each pixel itself, by depth as well as distance.
+[[pass]]
+name = "ao_temporal"
+kind = "graphics"
+shader = "shaders/ao_temporal.slang"
+inputs = ["ao_blurred", "game_depth", "prev_ao_history", "prev_ao_depth_history"]
+outputs = ["ao_history"]
+history = ["ao_history"]
+scale = "half"
+format = "r16_float"
+
+# Bloom, as a mip pyramid: threshold and downsample into a six-level chain,
+# then add it back up level by level. pyramid.slang has the reasoning for
+# the shape and both filters. In short, a fixed small filter at level k
+# reaches 2^k times as far as at level 0, so stacking six levels buys a
+# long, soft, roughly exponential tail that no single blur kernel could
+# afford. The single blur this replaced was a 49-fetch-per-axis separable
+# Gaussian at half resolution, with a hard edge where its kernel stopped.
+#
+# Two chains, both at half resolution:
+#
+# * `bloom_down` (6 levels): `bloom_prefilter` writes level 0 from `game_color`
+#   with the threshold and a Karis-weighted 13-tap downsample, then
+#   `bloom_down1`..`bloom_down5` each write the next level down from the one
+#   above.
+# * `bloom` (5 levels): built from the bottom up. `bloom_up4` writes level 4
+#   from `bloom_down`'s levels 4 and 5, then each `bloom_up<k>` adds level k
+#   of `bloom_down` to a tent upsample of level k+1 of this chain. `bloom_up0`
+#   writes level 0, which is what `composite` reads.
+#
+# The upsample needs a chain of its own because each of its levels reads the
+# same level of the downsample chain. Writing the sum back into
+# `bloom_down` would make a pass read and write the same texels. The
+# engine's single-writer rule refuses that, and on the device it would be a
+# feedback loop. The upsample chain is named `bloom` so that `composite`'s
+# binding, and everything it does with the glow, is unchanged.
+#
+# Every level is written by a pass this pack authors, rather than by an
+# engine blit, so the filter is the pack's own choice. The cost is one
+# manifest entry and one small shader per level: each binds its source
+# level by name, because a pass cannot take its level as a parameter.
+#
+# The level count is a fixed six, not "as many as fit" (the manifest only
+# takes a count; see pack-capabilities.md). Six levels at half resolution need
+# a frame at least 64 pixels on its longer side. The executor refuses anything
+# smaller with a clean error instead of creating an image the device would
+# reject. Every bloom read is `linear`: both filters are built from bilinear
+# taps (see `bloom_prefilter`'s comment).
+[[pass]]
+name = "bloom_prefilter"
+kind = "graphics"
+shader = "shaders/bloom_prefilter.slang"
+inputs = ["game_color"]
+outputs = ["bloom_down"]
+scale = "half"
+mips = { bloom_down = 6 }
+filters = { game_color = "linear" }
+
+[[pass]]
+name = "bloom_down1"
+kind = "graphics"
+shader = "shaders/bloom_down1.slang"
+inputs = ["bloom_down"]
+outputs = ["bloom_down_mip1"]
+filters = { bloom_down = "linear" }
+
+[[pass]]
+name = "bloom_down2"
+kind = "graphics"
+shader = "shaders/bloom_down2.slang"
+inputs = ["bloom_down_mip1"]
+outputs = ["bloom_down_mip2"]
+filters = { bloom_down_mip1 = "linear" }
+
+[[pass]]
+name = "bloom_down3"
+kind = "graphics"
+shader = "shaders/bloom_down3.slang"
+inputs = ["bloom_down_mip2"]
+outputs = ["bloom_down_mip3"]
+filters = { bloom_down_mip2 = "linear" }
+
+[[pass]]
+name = "bloom_down4"
+kind = "graphics"
+shader = "shaders/bloom_down4.slang"
+inputs = ["bloom_down_mip3"]
+outputs = ["bloom_down_mip4"]
+filters = { bloom_down_mip3 = "linear" }
+
+[[pass]]
+name = "bloom_down5"
+kind = "graphics"
+shader = "shaders/bloom_down5.slang"
+inputs = ["bloom_down_mip4"]
+outputs = ["bloom_down_mip5"]
+filters = { bloom_down_mip4 = "linear" }
+
+[[pass]]
+name = "bloom_up4"
+kind = "graphics"
+shader = "shaders/bloom_up4.slang"
+inputs = ["bloom_down_mip4", "bloom_down_mip5"]
+outputs = ["bloom_mip4"]
+filters = { bloom_down_mip4 = "linear", bloom_down_mip5 = "linear" }
+
+[[pass]]
+name = "bloom_up3"
+kind = "graphics"
+shader = "shaders/bloom_up3.slang"
+inputs = ["bloom_down_mip3", "bloom_mip4"]
+outputs = ["bloom_mip3"]
+filters = { bloom_down_mip3 = "linear", bloom_mip4 = "linear" }
+
+[[pass]]
+name = "bloom_up2"
+kind = "graphics"
+shader = "shaders/bloom_up2.slang"
+inputs = ["bloom_down_mip2", "bloom_mip3"]
+outputs = ["bloom_mip2"]
+filters = { bloom_down_mip2 = "linear", bloom_mip3 = "linear" }
+
+[[pass]]
+name = "bloom_up1"
+kind = "graphics"
+shader = "shaders/bloom_up1.slang"
+inputs = ["bloom_down_mip1", "bloom_mip2"]
+outputs = ["bloom_mip1"]
+filters = { bloom_down_mip1 = "linear", bloom_mip2 = "linear" }
+
+# Declares the upsample chain, as the pass writing its level 0 must, even
+# though it runs last: levels are scheduled by what reads what, not by which
+# pass declared the chain.
+[[pass]]
+name = "bloom_up0"
+kind = "graphics"
+shader = "shaders/bloom_up0.slang"
+inputs = ["bloom_down", "bloom_mip1"]
+outputs = ["bloom"]
+scale = "half"
+mips = { bloom = 5 }
+filters = { bloom_down = "linear", bloom_mip1 = "linear" }
+
+# Light shafts ("god rays") toward the sun, or the moon at night: the
+# screen-space radial blur BSL-style packs use, in two small passes.
+# `shaft_mask` marks open, bright sky near the light (so terrain and leaves
+# in front of it occlude), and `shafts` smears that mask toward the light's
+# projected screen position. Both read the camera block for the light's
+# direction and elevation, and both write zero without doing the work when
+# the light is behind the camera, far off axis, off screen or below the
+# horizon. `shaft_intensity` (below) is the dial; the composite adds the
+# result in linear light, tinted warm at low sun and cool for the moon.
+#
+# Quarter resolution for the mask (four taps per texel cover its whole 4x4
+# block) and half for the blur (twenty taps a pixel, with a hashed start
+# offset against banding). The two shaders' headers have the detail.
+[[pass]]
+name = "shaft_mask"
+kind = "graphics"
+shader = "shaders/shaft_mask.slang"
+inputs = ["game_color", "game_depth"]
+outputs = ["shaft_mask"]
+scale = "quarter"
+format = "r8_unorm"
+# Colour is tapped bilinearly so each tap averages a 2x2 quad; depth stays
+# nearest (linear filtering of depth is an optional feature).
+filters = { game_color = "linear" }
+
+[[pass]]
+name = "shafts"
+kind = "graphics"
+shader = "shaders/shafts.slang"
+inputs = ["shaft_mask"]
+outputs = ["shafts"]
+scale = "half"
+format = "r16_float"
+filters = { shaft_mask = "linear" }
+
+# Eye adaptation. The metering is free: `bloom_prefilter` writes each
+# block's display-space luminance into `bloom_down`'s otherwise unused
+# alpha, and the downsample chain averages it down with the glow, so the
+# smallest level (`bloom_down_mip5`) is already the frame's brightness on a
+# coarse grid. This pass averages that to one number, picks a target
+# exposure (1.0 for ordinary daylight, at most 1.5 for a cave, at least 0.8
+# for a snowfield) and eases toward it from last frame's value through its
+# own `history`, at a rate taken from `time_seconds`.
+#
+# One number, but no pass can write less than a quarter of the frame, so
+# only texel (0, 0) works and the rest return at once; `composite` reads that
+# texel back with `nearest`. Default `rgba16f`, because the history carries
+# two channels: the exposure and the time it was written (see
+# `exposure.slang`). `bloom_down_mip5` is read `linear`, so each of the
+# meter's taps averages four of its texels.
+[[pass]]
+name = "exposure"
+kind = "graphics"
+shader = "shaders/exposure.slang"
+inputs = ["bloom_down_mip5", "prev_exposure"]
+outputs = ["exposure"]
+history = ["exposure"]
+scale = "quarter"
+filters = { bloom_down_mip5 = "linear" }
+
+# Anti-aliasing: an edge resolve in two passes, FXAA then a temporal
+# accumulator, both on `game_color` before the composite reads it — so the
+# composite's AO, bloom, shafts, vignette and, above all, its dither land on
+# an already-resolved frame and nothing temporal ever smears the dither.
+#
+# `aa_fxaa` (FXAA 3.11 quality) handles the still staircase spatially.
+# With TAA_JITTER on (settings.glsl, default) the shim jitters the world's
+# projection by a sub-pixel Halton offset each frame and `aa_temporal`
+# un-jitters it, so a still frame converges toward a supersampled one.
+# `aa_temporal` also handles what shimmers — edges and thin geometry crawling as
+# the camera moves — because under motion the game's own rasterisation
+# samples the world at a fresh sub-pixel offset each frame, and camera
+# reprojection lines those samples up and averages them. Its history is
+# clipped to the current 3x3 neighbourhood in YCoCg and rejected on
+# disocclusion by depth (carried in the history's own alpha), so a moving
+# mob neither ghosts nor smears. The two shaders' headers have the detail,
+# and `pack_ferrous.rs` measures it.
+#
+# Both full resolution: an edge resolve at any lower resolution is a blur.
+# `aa_fxaa` keeps the default `rgba16f` (its sub-pixel shifts produce values
+# between 8-bit codes). `aa_history` is `rgba16f` too: an accumulator, and
+# its alpha carries a linear depth. `game_color` is read `linear` because
+# FXAA's edge walk deliberately samples between texel rows. `aa_temporal`
+# reads everything at texel centres or with `Load` (its Catmull-Rom history
+# fetch weights twelve texels itself, in f32, rather than trust bilinear
+# taps whose sub-texel weights the sampler quantises), so it sets no filter.
+[[pass]]
+name = "aa_fxaa"
+kind = "graphics"
+shader = "shaders/aa_fxaa.slang"
+inputs = ["game_color"]
+outputs = ["aa_fxaa"]
+filters = { game_color = "linear" }
+
+[[pass]]
+name = "aa_temporal"
+kind = "graphics"
+shader = "shaders/aa_temporal.slang"
+inputs = ["aa_fxaa", "game_depth", "prev_aa_history"]
+outputs = ["aa_history"]
+history = ["aa_history"]
+
+# Apply AO, eye adaptation, light shafts and bloom to the already-lit frame,
+# in linear light, then a light finishing grade. Reads `game_depth` again to
+# keep occlusion off the sky.
+[[pass]]
+name = "composite"
+kind = "graphics"
+shader = "shaders/composite.slang"
+inputs = [
+  "aa_history",
+  "game_depth",
+  "ao_history",
+  "bloom",
+  "shafts",
+  "exposure",
+  "ao_depth_history",
+]
+outputs = ["composited"]
+# `aa_history`, not `game_color`: the frame after the anti-aliasing resolve
+# above. Same resolution as the swapchain, so it is read `nearest`. The
+# other passes that read the game's frame (`bloom_prefilter`, `shaft_mask`)
+# keep reading `game_color`: both blur it far past any edge.
+#
+# `ao_history`, not `ao_mask` or `ao_blurred`: the raw spiral output is not
+# fit to be read by anything but its own filter, and the spatially filtered
+# output is not fit to be read by anything but the temporal accumulator
+# (`ao_temporal.slang`) — binding by name means this line is the only place
+# that choice is expressed.
+#
+# `bloom` is level 0 of the upsample pyramid, half the frame's resolution,
+# so `linear` here is load-bearing, not cosmetic: this is a real bilinear
+# upsample of a smaller physical image back to full res (the executor's own
+# sampler-selection comment says so directly), the thing that makes the
+# pyramid's last step look soft rather than blocky. Reading `bloom` names
+# level 0 alone, through a single-level view; nothing here samples the
+# chain's deeper levels directly.
+#
+# `ao_history` and `ao_depth_history` are half resolution, read `nearest`:
+# `ao_upsample` (common.slang) fetches the four texels around each pixel and
+# weighs them itself, by distance and by depth, which a bilinear tap cannot
+# (it would blend occlusion across a silhouette before any depth was
+# consulted). `r16_float` is only checked for sampling anyway.
+# Depth stays nearest: linear filtering of depth is an optional feature.
+#
+# `shafts` is half resolution and `linear` for the same reason `bloom` is: a
+# real bilinear upsample. `exposure` is read at one texel and must not blend
+# it with its (zero) neighbours, so it is `nearest`.
+filters = { aa_history = "nearest", ao_history = "nearest", ao_depth_history = "nearest", bloom = "linear", shafts = "linear", exposure = "nearest" }
+
+# The lens: optional camera effects over the finished frame (motion blur,
+# depth of field with autofocus, chromatic aberration, lens flare, sharpen),
+# each off at its dial's default of 0, which makes this pass an exact copy
+# of `composited` (see `camera.slang`). Full resolution, default `rgba16f`
+# for `composited` (the composite's dither must survive to the swapchain:
+# f16 keeps it to well under an 8-bit step). `composited` is read `linear`, for
+# the blur and flare taps between texels; at texel centres, where the
+# copy samples, that is the texel itself. Depth stays nearest.
+[[pass]]
+name = "camera"
+kind = "graphics"
+shader = "shaders/camera.slang"
+inputs = ["composited", "game_depth"]
+outputs = ["swapchain"]
+filters = { composited = "linear" }
+
+# ---------------------------------------------------------------------------
+# Pack-declared constants
+# ---------------------------------------------------------------------------
+# Named, range-checked constants this pack reads at runtime as a
+# `[[vk::push_constant]]` struct, one per shader that declares a matching
+# member — see docs/src/internals/pack-capabilities.md's "Pack-declared
+# constants" row. One shared, manifest-wide catalog (not per-pass): a name
+# used by more than one pass carries the identical value into every one
+# of them. Six of the seven below name exactly one pass's own knob;
+# `aa_strength` is read by both anti-aliasing passes, deliberately.
+#
+# What's deliberately here, and what's deliberately not. Every constant below
+# gates a purely cosmetic effect — how strong an occlusion term reads, how
+# intense a glow is, how far a blend leans — with an obvious default and an
+# obvious safe range, which is exactly the bar this mechanism was built for.
+#
+# What stayed `static const`, and why:
+#   * `AO_SEARCH_STEPS`/`AO_SAMPLES` (ssao.slang) size loops. A range-checked
+#     default doesn't help a value that has to be a compile-time loop bound,
+#     and an unbounded user value here would be a runtime cost dial wearing a
+#     quality-slider costume.
+#   * `AO_EDGE_RELATIVE`/`AO_EDGE_ABSOLUTE` (common.slang) are this audit's
+#     own "NORMAL_EDGE_THRESHOLD" candidate, and they were deliberately left
+#     off this list despite reading like a tunable: they are the boundary
+#     `ssao` uses to decide whether a neighbour is reconstructable at all,
+#     and `ao_blur_h`/`ao_blur_v` use to decide whether a tap may be
+#     averaged — the exact quantity
+#     `ferrous_ao_blur_does_not_bleed_across_a_silhouette` in
+#     `pack_ferrous.rs` calibrates against (`leak_fraction < 0.01`). A
+#     user-facing slider on it could silently widen that test's own margin
+#     past what it proves; that is a correctness regression, not a look.
+#   * The bloom pyramid's level count (pyramid.slang's BLOOM_LEVELS) is
+#     pyramid *geometry*, not a strength dial, and could not be a constant
+#     anyway: it has to match `mips = { bloom_down = 6 }`,
+#     and the manifest is fixed at load.
+#
+# Seven f32 constants at 4 bytes each is 28 bytes (and no pass reads more
+# than four of them), well under PUSH_CONSTANT_BUDGET_BYTES (128, Vulkan's
+# guaranteed maxPushConstantsSize floor) — plenty of headroom left for
+# whatever crosses over from the static list above in the future.
+
+[[constant]]
+name = "ao_radius"
+label = "AO radius"
+description = "How far ambient occlusion reaches, in blocks."
+type = "f32"
+default = 0.25
+min = 0.05
+max = 1.0
+
+[[constant]]
+name = "ao_strength"
+label = "AO strength"
+description = "How dark occluded corners get."
+type = "f32"
+default = 1.35
+min = 0.0
+max = 4.0
+
+[[constant]]
+name = "ao_intensity"
+label = "AO mix"
+description = "How much of the occlusion reaches the image; 0 turns it off."
+type = "f32"
+default = 0.8
+min = 0.0
+max = 1.0
+
+[[constant]]
+name = "bloom_intensity"
+label = "Bloom"
+description = "Glow around bright light; 0 turns it off."
+type = "f32"
+default = 0.55
+min = 0.0
+max = 2.0
+
+# Light shafts' strength in the composite (`shafts`, above). 0 switches them
+# off entirely; the passes still run, but add nothing.
+[[constant]]
+name = "shaft_intensity"
+label = "Light shafts"
+description = "Rays toward the sun or moon; 0 turns them off."
+type = "f32"
+default = 0.35
+min = 0.0
+max = 2.0
+
+# How much of the adapted exposure the composite applies, in log space: 0 is
+# exactly 1.0 (off), 1 is the full adapted value, which `exposure.slang`
+# already clamps to [0.8, 1.5]. Capped at 1 so the dial can never push past
+# that clamp.
+[[constant]]
+name = "exposure_adapt"
+label = "Eye adaptation"
+description = "How far the image brightens in caves and dims in snow; 0 off."
+type = "f32"
+default = 1.0
+min = 0.0
+max = 1.0
+
+# Colour grading (`composite.slang`'s "Colour grading" section): a look over
+# the finished frame, picked from presets. Neutral is off, as BSL ships its
+# COLOR_GRADING; the menu shows the names, not the numbers.
+[[constant]]
+name = "grade"
+label = "Colour grade"
+description = "A look over the finished frame: Neutral (off), Warm, Cool, Film or Vivid."
+type = "u32"
+default = 0
+min = 0
+max = 4
+choices = ["Neutral", "Warm", "Cool", "Film", "Vivid"]
+
+# How much of the chosen grade reaches the frame.
+[[constant]]
+name = "grade_strength"
+label = "Grade strength"
+description = "How strongly the colour grade applies; 0 off."
+type = "f32"
+default = 1.0
+min = 0.0
+max = 1.0
+
+# The anti-aliasing resolve's strength, read by both `aa_fxaa` (it scales the
+# sub-pixel shift) and `aa_temporal` (it scales the history weight): one dial
+# for one effect, so the shared catalog carries the same value into both.
+# 0 is off: both passes then copy the frame through untouched.
+[[constant]]
+name = "aa_strength"
+label = "Anti-aliasing"
+description = "Edge smoothing (FXAA plus temporal); 0 off."
+type = "f32"
+default = 1.0
+min = 0.0
+max = 1.0
+
+# Camera effects (`camera.slang`), all off at 0: they are a camera's
+# artefacts, not the eye's, so each is opt-in.
+# Motion blur: how far each pixel smears along the camera's motion.
+[[constant]]
+name = "motion_blur"
+label = "Motion blur"
+description = "Blur along camera motion; 0 off."
+type = "f32"
+default = 0.0
+min = 0.0
+max = 2.0
+
+# Depth of field: blur away from what the crosshair is on (autofocus).
+[[constant]]
+name = "dof_strength"
+label = "Depth of field"
+description = "Blur away from what the crosshair is on; 0 off."
+type = "f32"
+default = 0.0
+min = 0.0
+max = 4.0
+
+# Colour fringes toward the frame's edges.
+[[constant]]
+name = "chromatic_aberration"
+label = "Chromatic aberration"
+description = "Colour fringes toward the frame's edges; 0 off."
+type = "f32"
+default = 0.0
+min = 0.0
+max = 4.0
+
+# Ghosts and a streak across the frame from the sun or moon when in view.
+[[constant]]
+name = "lens_flare"
+label = "Lens flare"
+description = "Ghosts and a streak from the sun or moon; 0 off."
+type = "f32"
+default = 0.0
+min = 0.0
+max = 2.0
+
+# Unsharp mask: crisper texture detail after the anti-aliasing resolve.
+[[constant]]
+name = "sharpen"
+label = "Sharpen"
+description = "Crisper detail after anti-aliasing; 0 off."
+type = "f32"
+default = 0.0
+min = 0.0
+max = 4.0
+
+# What the eye is in (`camera.eye_in_water`, `camera.slang`): underwater
+# the view wobbles as through moving water, in
+# lava it shimmers with heat, in powder snow the frame's edges frost over.
+# On by default; 0 off, and in air the pass does no extra work.
+[[constant]]
+name = "underwater_distortion"
+label = "Underwater distortion"
+description = "The view wobbles underwater, shimmers in lava and frosts in powder snow; 0 off."
+type = "f32"
+default = 1.0
+min = 0.0
+max = 2.0
+
+# ---------------------------------------------------------------------------
+# Profiles
+# ---------------------------------------------------------------------------
+# The options menu's Low/Medium/High/Ultra presets. A profile starts from
+# every default and sets what it lists: [[constant]] names above (checked
+# against their ranges by `packc validate`) or settings.glsl #defines. Every
+# post pass still runs at Low, so those settings trade looks rather than
+# frame time; the volumetric clouds' march is where the geometry stage's
+# time goes, so Low turns them off and the others set their sample count.
+[[profile]]
+name = "Low"
+values = { ao_intensity = 0.0, bloom_intensity = 0.0, shaft_intensity = 0.0, aa_strength = 0.0, TAA_JITTER = 0, HELD_LIGHT = 0, WETNESS = 0.0, CAUSTICS = 0.0, VOLUMETRIC_CLOUDS = 0, AURORA = 0, WATER_FOAM = 0.0 }
+
+[[profile]]
+name = "Medium"
+values = { ao_intensity = 0.6, bloom_intensity = 0.4, shaft_intensity = 0.0, CAUSTICS = 0.0, CLOUD_STEPS = 16 }
+
+[[profile]]
+name = "High"
+values = {}
+
+[[profile]]
+name = "Ultra"
+values = { ao_strength = 1.6, bloom_intensity = 0.7, shaft_intensity = 0.5, FOLIAGE_SUBSURFACE = 0.7, CLOUD_STEPS = 32 }

@@ -1,0 +1,4 @@
+# Tool state: caches, captures, the dev channel. Never part of the pack.
+.ferridian/
+# `ferridian build` output.
+build/

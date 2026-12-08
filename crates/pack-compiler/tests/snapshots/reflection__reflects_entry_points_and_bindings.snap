@@ -1,0 +1,15 @@
+---
+source: crates/pack-compiler/tests/reflection.rs
+expression: reflection
+---
+[[entry_points]]
+name = 'fs_main'
+stage = 'Fragment'
+output_locations = [0]
+
+[[bindings]]
+set = 0
+binding = 1
+storage_class = 'Uniform'
+storage_image = false
+name = 'scene_uniforms'

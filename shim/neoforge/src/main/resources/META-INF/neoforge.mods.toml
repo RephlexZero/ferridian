@@ -1,0 +1,28 @@
+# NeoForge equivalent of shim/fabric/src/main/resources/fabric.mod.json.
+modLoader = "javafml"
+# [3,] is what neoforge-26.2.0.88-universal.jar's own neoforge.mods.toml
+# declares for this exact FancyModLoader (11.0.16) build — the verified
+# floor for this NeoForge version, not a guess.
+loaderVersion = "[3,]"
+license = "MIT OR Apache-2.0"
+
+[[mods]]
+modId = "ferridian_shim"
+version = "0.1.0"
+displayName = "Ferridian Shim"
+authors = "Ferridian contributors"
+description = '''Publishes render pass metadata to the Ferridian engine over the versioned contract. The engine itself is a Vulkan layer, not a mod.'''
+
+[[dependencies.ferridian_shim]]
+modId = "neoforge"
+type = "required"
+versionRange = "[26.3.0.99,)"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.ferridian_shim]]
+modId = "minecraft"
+type = "required"
+versionRange = "[26.3,26.4)"
+ordering = "NONE"
+side = "CLIENT"

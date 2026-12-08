@@ -1,0 +1,11 @@
+# SHA-256 of the official Slang release archives (github.com/shader-slang/slang
+# releases) that `ferridian doctor --fix` downloads, one per host. The version
+# in the names must match SLANG_VERSION in ci/mesa.Dockerfile: bump both
+# together (gh release view vX -R shader-slang/slang --json assets lists the
+# digests). `sha256sum -c --ignore-missing ci/slang.sha256` checks a download.
+abea503de43a51170d6089a741275d15abbeb0bcc02fb09ea0957059a3d88e90  slang-2026.13-linux-x86_64.tar.gz
+083146d1307700c920fc3c98518444f6132dea2a5ea7294ff1a3076dd210952f  slang-2026.13-linux-aarch64.tar.gz
+89df39dc1c1caa8b4c5dc4eea5c5f2bc24a07e8903f644be7eeefb2284bdbfe8  slang-2026.13-macos-aarch64.tar.gz
+dadbe45c927c801db5857ba46a167837a9ec74fc14a6c358bf94a9dac14eeef2  slang-2026.13-macos-x86_64.tar.gz
+6387e77b53f1033d2f1a9bbe7c6f1a9d36f0dac821ff3b9d667409303405c278  slang-2026.13-windows-x86_64.tar.gz
+2a9dcd3a031f4447d845f96ecf06ca9e9166c44f6a4c268aee2d215bdaa05f91  slang-2026.13-windows-aarch64.tar.gz

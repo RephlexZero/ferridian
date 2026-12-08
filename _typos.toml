@@ -1,0 +1,24 @@
+[files]
+# Historical plan-of-record prose ("Lumen is taken by UE", pack author names).
+# The upstream-watch inventory is *derived from Mojang's classfiles verbatim* —
+# their identifiers (typos included) are the data, not our prose. supply-chain/
+# is cargo-vet's own machine-generated audit data (real crate names like
+# `flate2`, `writeable` read as typos out of context).
+extend-exclude = ["overhaul.md", "tools/upstream-watch/data/inventory.toml", "supply-chain/"]
+
+[default.extend-words]
+# Level of detail: the mip level a sampler reads (Vulkan's own spelling, e.g.
+# `vk::LOD_CLAMP_NONE`), not a misspelt "load".
+lod = "lod"
+# The PBR term (labPBR's own word for the specular map's green channel).
+metalness = "metalness"
+# "mis-signed": a sign error, not a misspelt "miss".
+mis = "mis"
+# The misspelt option the CLI tests and the first-pack tutorial introduce on
+# purpose, to show what a broken pack's error looks like.
+contrst = "contrst"
+
+[default.extend-identifiers]
+# Pixel coordinates (ix, iy) and the plural of PNG.
+iy = "iy"
+PNGs = "PNGs"

@@ -1,0 +1,22 @@
+include = ["**/*.toml"]
+exclude = [
+  "**/.ferridian/**",
+  "packs/**/build/**",
+  "**/packs/**/build/**",
+  "target/**",
+  "**/target/**",
+  ".claude/**",
+]
+
+[formatting]
+align_entries = false
+column_width = 100
+
+# The variant table is a list of define lists, one per line on purpose: let
+# taplo keep short nested arrays on one line instead of exploding each.
+[[rule]]
+include = ["tools/shader-variants.toml"]
+
+[rule.formatting]
+array_auto_expand = false
+array_auto_collapse = false

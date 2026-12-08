@@ -1,0 +1,106 @@
+# The define sets the game compiles each core shader with: `ferridian check`
+# compiles every override in every set listed here (each one twice, with and
+# without the shim's FERRIDIAN define), so a variant-only typo is caught
+# offline. A core shader with no entry is checked once, bare.
+#
+# Add a set when the game (or the shim) starts compiling a shader with a new
+# define combination. `[sets]` names reusable groups; `"@NAME"` in a variant
+# splices one in. A variant holding a `FERRIDIAN_*` define comes only from the
+# shim, so it is checked with FERRIDIAN only, never bare.
+
+[sets]
+OIT = ["OIT", "OIT_WAVELET_RANK=2", "OIT_COEFF_COUNT=8", "OIT_COEFF_ATTACHMENT_COUNT=2"]
+
+[variants]
+terrain = [
+  [],
+  ["ALPHA_CUTOUT=0.5"],
+  ["ALPHA_CUTOUT=0.1"],
+  ["MULTIDRAW_TERRAIN", "ALPHA_CUTOUT=0.1"],
+  ["@OIT", "ALPHA_CUTOUT=0.1", "OIT_ALPHA_ONLY", "OIT_DEPTH_BOUNDS"],
+  ["@OIT", "ALPHA_CUTOUT=0.1", "OIT_ALPHA_ONLY", "OIT_TRANSMITTANCE"],
+  ["@OIT", "ALPHA_CUTOUT=0.1", "OIT_ACCUMULATE"],
+  ["@OIT", "MULTIDRAW_TERRAIN", "ALPHA_CUTOUT=0.1", "OIT_ACCUMULATE"],
+  # Every terrain pipeline also gets the labPBR samplers (FERRIDIAN_PBR)
+  # and the block-light list (FERRIDIAN_LIGHTS) unless FERRIDIAN_PBR=0 /
+  # FERRIDIAN_LIGHTS=0; the bare sets above cover that case.
+  ["FERRIDIAN_PBR", "FERRIDIAN_LIGHTS"],
+  ["FERRIDIAN_PBR", "FERRIDIAN_LIGHTS", "ALPHA_CUTOUT=0.5"],
+  ["FERRIDIAN_PBR", "FERRIDIAN_LIGHTS", "ALPHA_CUTOUT=0.1"],
+  ["FERRIDIAN_PBR", "FERRIDIAN_LIGHTS", "MULTIDRAW_TERRAIN", "ALPHA_CUTOUT=0.1"],
+  ["FERRIDIAN_PBR", "FERRIDIAN_LIGHTS", "@OIT", "ALPHA_CUTOUT=0.1", "OIT_ACCUMULATE"],
+  # Translucent terrain, where the shim adds the scene colour/depth samplers.
+  ["FERRIDIAN_SCENE", "ALPHA_CUTOUT=0.1"],
+  ["FERRIDIAN_SCENE", "FERRIDIAN_PBR", "FERRIDIAN_LIGHTS", "ALPHA_CUTOUT=0.1"],
+  ["FERRIDIAN_SCENE", "FERRIDIAN_PBR", "FERRIDIAN_LIGHTS", "MULTIDRAW_TERRAIN", "ALPHA_CUTOUT=0.1"],
+  ["FERRIDIAN_SCENE", "FERRIDIAN_PBR", "FERRIDIAN_LIGHTS", "@OIT", "ALPHA_CUTOUT=0.1", "OIT_ALPHA_ONLY", "OIT_DEPTH_BOUNDS"],
+  ["FERRIDIAN_SCENE", "FERRIDIAN_PBR", "FERRIDIAN_LIGHTS", "@OIT", "ALPHA_CUTOUT=0.1", "OIT_ALPHA_ONLY", "OIT_TRANSMITTANCE"],
+  ["FERRIDIAN_SCENE", "FERRIDIAN_PBR", "FERRIDIAN_LIGHTS", "@OIT", "ALPHA_CUTOUT=0.1", "OIT_ACCUMULATE"],
+  ["FERRIDIAN_SCENE", "FERRIDIAN_PBR", "FERRIDIAN_LIGHTS", "@OIT", "MULTIDRAW_TERRAIN", "ALPHA_CUTOUT=0.1", "OIT_ACCUMULATE"],
+]
+entity = [
+  [],
+  ["ALPHA_CUTOUT=0.1"],
+  ["ALPHA_CUTOUT=0.1", "PER_FACE_LIGHTING"],
+  ["EMISSIVE", "NO_OVERLAY", "NO_CARDINAL_LIGHTING"],
+  ["ALPHA_CUTOUT=0.1", "NO_OVERLAY", "APPLY_TEXTURE_MATRIX"],
+  ["ALPHA_CUTOUT=0.1", "GLINT"],
+  ["ALPHA_CUTOUT=0.1", "DISSOLVE"],
+  ["@OIT", "ALPHA_CUTOUT=0.1", "OIT_ACCUMULATE"],
+  ["@OIT", "ALPHA_CUTOUT=0.1", "OIT_ALPHA_ONLY", "OIT_DEPTH_BOUNDS"],
+  ["@OIT", "OIT_ADDITIVE", "OIT_ACCUMULATE", "EMISSIVE", "NO_OVERLAY"],
+  # The block-light list (FERRIDIAN_LIGHTS), unless FERRIDIAN_LIGHTS=0.
+  ["FERRIDIAN_LIGHTS"],
+  ["FERRIDIAN_LIGHTS", "ALPHA_CUTOUT=0.1"],
+  ["FERRIDIAN_LIGHTS", "@OIT", "ALPHA_CUTOUT=0.1", "OIT_ACCUMULATE"],
+]
+block = [
+  [],
+  ["ALPHA_CUTOUT=0.1"],
+  ["@OIT", "ALPHA_CUTOUT=0.1", "OIT_ACCUMULATE"],
+  ["@OIT", "ALPHA_CUTOUT=0.1", "OIT_ALPHA_ONLY", "OIT_DEPTH_BOUNDS"],
+  # The block-light list (FERRIDIAN_LIGHTS), unless FERRIDIAN_LIGHTS=0.
+  ["FERRIDIAN_LIGHTS"],
+  ["FERRIDIAN_LIGHTS", "ALPHA_CUTOUT=0.1"],
+  ["FERRIDIAN_LIGHTS", "@OIT", "ALPHA_CUTOUT=0.1", "OIT_ACCUMULATE"],
+]
+item = [
+  [],
+  ["ALPHA_CUTOUT=0.1"],
+  ["ALPHA_CUTOUT=0.1", "GLINT"],
+  ["ALPHA_CUTOUT=0.1", "GLINT", "GLINT_SPECIAL"],
+  ["@OIT", "ALPHA_CUTOUT=0.1", "OIT_ACCUMULATE"],
+  ["@OIT", "ALPHA_CUTOUT=0.1", "OIT_ALPHA_ONLY", "OIT_DEPTH_BOUNDS"],
+  # The block-light list (FERRIDIAN_LIGHTS), unless FERRIDIAN_LIGHTS=0.
+  ["FERRIDIAN_LIGHTS"],
+  ["FERRIDIAN_LIGHTS", "ALPHA_CUTOUT=0.1"],
+  ["FERRIDIAN_LIGHTS", "@OIT", "ALPHA_CUTOUT=0.1", "OIT_ACCUMULATE"],
+]
+# Rain and snow (the shim adds FERRIDIAN_WEATHER there); bare is every particle.
+particle = [[], ["@OIT", "OIT_ACCUMULATE"], ["FERRIDIAN_WEATHER"], ["@OIT", "OIT_ACCUMULATE", "FERRIDIAN_WEATHER"]]
+clouds = [[], ["@OIT", "OIT_ALPHA_ONLY", "OIT_DEPTH_BOUNDS"], ["@OIT", "OIT_ACCUMULATE"]]
+ferridian_shadow = [[], ["MULTIDRAW_TERRAIN"], ["TRANSLUCENT_SHADOW"], ["MULTIDRAW_TERRAIN", "TRANSLUCENT_SHADOW"]]
+# The End's sky box (the shim adds FERRIDIAN_END_SKY there); bare is the GUI.
+position_tex_color = [[], ["FERRIDIAN_END_SKY"]]
+ferridian_entity_shadow = [["ALPHA_CUTOUT=0.1"], ["ALPHA_CUTOUT=0.5"]]
+# Sodium's terrain (assets/sodium/shaders/blocks/), keyed by its shader id:
+# Sodium compiles one pipeline per pass (solid, cutout, translucent), always
+# with USE_VERTEX_COMPRESSION and USE_FOG; translucent goes through the
+# game's OIT stages; the shim adds FERRIDIAN, FERRIDIAN_PBR and, on the
+# translucent pass, FERRIDIAN_SCENE.
+"sodium:blocks/block_layer_opaque" = [
+  ["USE_VERTEX_COMPRESSION", "USE_FOG"],
+  ["USE_VERTEX_COMPRESSION", "USE_FOG", "ALPHA_CUTOUT=0.5"],
+  ["USE_VERTEX_COMPRESSION", "USE_FOG", "ALPHA_CUTOUT=0.1", "@OIT", "OIT_ACCUMULATE"],
+  ["USE_VERTEX_COMPRESSION", "USE_FOG", "ALPHA_CUTOUT=0.1", "@OIT", "OIT_ALPHA_ONLY", "OIT_DEPTH_BOUNDS"],
+  ["FERRIDIAN_PBR", "FERRIDIAN_LIGHTS", "USE_VERTEX_COMPRESSION", "USE_FOG"],
+  ["FERRIDIAN_PBR", "FERRIDIAN_LIGHTS", "USE_VERTEX_COMPRESSION", "USE_FOG", "ALPHA_CUTOUT=0.5"],
+  ["FERRIDIAN_SCENE", "FERRIDIAN_PBR", "FERRIDIAN_LIGHTS", "USE_VERTEX_COMPRESSION", "USE_FOG", "ALPHA_CUTOUT=0.1"],
+  ["FERRIDIAN_SCENE", "FERRIDIAN_PBR", "FERRIDIAN_LIGHTS", "USE_VERTEX_COMPRESSION", "USE_FOG", "ALPHA_CUTOUT=0.1", "@OIT", "OIT_ACCUMULATE"],
+]
+# The shim's own Sodium shadow casters.
+"sodium:blocks/ferridian_shadow" = [
+  ["USE_VERTEX_COMPRESSION"],
+  ["USE_VERTEX_COMPRESSION", "ALPHA_CUTOUT=0.5"],
+  ["USE_VERTEX_COMPRESSION", "TRANSLUCENT_SHADOW"],
+]

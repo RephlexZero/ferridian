@@ -1,0 +1,37 @@
+{
+    "required": true,
+    "minVersion": "0.8",
+    "package": "io.ferridian.shim.mixin",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "BufferBuilderMixin",
+        "CachedIncludeSourceMixin",
+        "ChunkSectionsToRenderAccessor",
+        "ClientLevelAccessor",
+        "FrontendCommandEncoderMixin",
+        "GameRendererMixin",
+        "GlslCompilerMixin",
+        "LevelExtractorMixin",
+        "LevelRendererAccessor",
+        "LevelRendererMixin",
+        "MinecraftMixin",
+        "OptionsMixin",
+        "PackRepositoryMixin",
+        "PipelineBuilderMixin",
+        "PreparedRenderTypeMixin",
+        "RenderPipelineBuilderMixin",
+        "RenderPipelineMixin",
+        "SectionCompilerMixin",
+        "ShaderManagerMixin",
+        "SkyRendererMixin",
+        "SpriteLoaderMixin",
+        "TextureAtlasMixin",
+        "ToastManagerMixin",
+        "VideoSettingsScreenMixin",
+        "WeatherEffectRendererMixin",
+        "ViewAreaAccessor"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

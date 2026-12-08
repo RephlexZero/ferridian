@@ -1,0 +1,42 @@
+# {{name}}'s post chain: fullscreen passes the Ferridian Vulkan layer runs
+# after the game has drawn (and the geometry stage in resourcepack/ has lit)
+# the world. `ferridian check` validates this file, compiles every pass and
+# wires the graph exactly as the game will; `ferridian dev` does it on save.
+#
+# A pass reads named images (`inputs`) and writes named images (`outputs`).
+# Built-in inputs: `game_color` (the finished frame) and `game_depth`
+# (reversed-Z depth). Exactly one pass writes `swapchain`, the screen. The
+# engine orders passes from these edges; the order below is for reading.
+# Reference: `ferridian reference slang`.
+
+[pack]
+name = "{{name}}"
+version = "0.1.0"
+authors = ["{{author}}"]
+
+[requirements]
+tier = "baseline"
+
+# Colour grade: contrast and a vignette over the finished frame.
+[[pass]]
+name = "grade"
+kind = "graphics"
+shader = "shaders/grade.slang"
+inputs = ["game_color"]
+outputs = ["swapchain"]
+
+# Constants: named, range-checked values a pass reads as push constants
+# (shaders/grade.slang's `Settings` struct, matched by member name).
+[[constant]]
+name = "contrast"
+type = "f32"
+default = 1.08
+min = 0.5
+max = 2.0
+
+[[constant]]
+name = "vignette"
+type = "f32"
+default = 0.35
+min = 0.0
+max = 1.0

@@ -1,0 +1,49 @@
+// Dev environment = the CI image (ci/mesa.Dockerfile): same pinned Mesa/lavapipe,
+// VVL, slangc and JDK as the golden-render job, per overhaul.md §4.3. Claude Code
+// runs inside this container.
+//
+// Headless by design: lavapipe (software Vulkan) is the default ICD, so shader
+// dev/test needs no GPU, display, or GitHub token — clone and reopen in
+// container is the whole setup. For the optional real-GPU/windowed path, add
+// runArgs ["--device=/dev/dri", "--group-add=video"], bind-mount
+// /tmp/.X11-unix, and set DISPLAY="${localEnv:DISPLAY}" yourself.
+{
+  "name": "ferridian",
+  "build": {
+    "dockerfile": "../ci/mesa.Dockerfile",
+    "context": ".."
+  },
+  "containerEnv": {
+    // Claude Code state lives on the shared ~/.claude mount below.
+    "CLAUDE_CONFIG_DIR": "/home/ubuntu/.claude"
+  },
+  "remoteEnv": {
+    // claude CLI installs to ~/.local/bin (postCreateCommand).
+    "PATH": "/home/ubuntu/.local/bin:${containerEnv:PATH}"
+  },
+  "mounts": [
+    // Persist toolchains, crate downloads and mise tool installs across
+    // container rebuilds (delete these volumes to reset to the image pins).
+    "source=ferridian-rustup,target=/usr/local/rustup,type=volume",
+    "source=ferridian-cargo-registry,target=/usr/local/cargo/registry,type=volume",
+    "source=ferridian-mise,target=/home/ubuntu/.local/share/mise,type=volume",
+    // Share the host's Claude Code auth/config so no re-login inside the
+    // container. Drop this line + CLAUDE_CONFIG_DIR for an isolated login.
+    "source=${localEnv:HOME}/.claude,target=/home/ubuntu/.claude,type=bind"
+  ],
+  "postCreateCommand": "mise trust && mise install && mise run setup && curl -fsSL https://claude.ai/install.sh | bash",
+  "waitFor": "postCreateCommand",
+  "remoteUser": "ubuntu",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "rust-lang.rust-analyzer",
+        "tamasfe.even-better-toml",
+        "anthropic.claude-code"
+      ],
+      "settings": {
+        "rust-analyzer.check.command": "clippy"
+      }
+    }
+  }
+}
