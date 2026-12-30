@@ -48,13 +48,18 @@ pub struct Image {
 }
 
 pub fn load_png(path: &Path) -> anyhow::Result<Image> {
-    let decoder = png::Decoder::new(
+    let decoder = png::Decoder::new(std::io::BufReader::new(
         fs::File::open(path).with_context(|| format!("opening {}", path.display()))?,
-    );
+    ));
     let mut reader = decoder
         .read_info()
         .with_context(|| format!("reading {}", path.display()))?;
-    let mut buf = vec![0; reader.output_buffer_size()];
+    let mut buf = vec![
+        0;
+        reader
+            .output_buffer_size()
+            .ok_or(png::DecodingError::LimitsExceeded)?
+    ];
     let info = reader.next_frame(&mut buf)?;
     if info.bit_depth != png::BitDepth::Eight {
         bail!("{}: only 8-bit PNGs are supported", path.display());

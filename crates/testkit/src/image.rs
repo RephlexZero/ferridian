@@ -69,12 +69,19 @@ impl RgbaImage {
         if bytes.starts_with(b"version https://git-lfs") {
             return Err(ImageError::LfsPointer { path: display });
         }
-        let decoder = png::Decoder::new(bytes.as_slice());
+        let decoder = png::Decoder::new(std::io::Cursor::new(bytes.as_slice()));
         let mut reader = decoder.read_info().map_err(|source| ImageError::Decode {
             path: display.clone(),
             source,
         })?;
-        let mut buffer = vec![0; reader.output_buffer_size()];
+        let buffer_size = reader
+            .output_buffer_size()
+            .ok_or(png::DecodingError::LimitsExceeded)
+            .map_err(|source| ImageError::Decode {
+                path: display.clone(),
+                source,
+            })?;
+        let mut buffer = vec![0; buffer_size];
         let info = reader
             .next_frame(&mut buffer)
             .map_err(|source| ImageError::Decode {

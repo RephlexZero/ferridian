@@ -14,7 +14,7 @@ fn assemble_test_module() -> Vec<u32> {
     b.memory_model(spirv::AddressingModel::Logical, spirv::MemoryModel::GLSL450);
 
     // A uniform block at set 0, binding 1, named like packc output would be.
-    let float = b.type_float(32);
+    let float = b.type_float(32, None);
     let block = b.type_struct([float]);
     let block_ptr = b.type_pointer(None, spirv::StorageClass::Uniform, block);
     let scene_uniforms = b.variable(block_ptr, None, spirv::StorageClass::Uniform, None);

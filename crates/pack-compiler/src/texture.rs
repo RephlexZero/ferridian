@@ -96,7 +96,7 @@ fn decode_png(
     let limits = png::Limits {
         bytes: MAX_TEXTURE_BYTES,
     };
-    let decoder = png::Decoder::new_with_limits(bytes, limits);
+    let decoder = png::Decoder::new_with_limits(std::io::Cursor::new(bytes), limits);
     let mut reader = decoder
         .read_info()
         .map_err(TextureDecodeError::from)
@@ -110,7 +110,12 @@ fn decode_png(
     validate_dimensions(info.width, info.height)
         .map_err(TextureDecodeError::from)
         .map_err(texture_err)?;
-    let mut buffer = vec![0u8; reader.output_buffer_size()];
+    let buffer_size = reader
+        .output_buffer_size()
+        .ok_or(png::DecodingError::LimitsExceeded)
+        .map_err(TextureDecodeError::from)
+        .map_err(texture_err)?;
+    let mut buffer = vec![0u8; buffer_size];
     let output = reader
         .next_frame(&mut buffer)
         .map_err(TextureDecodeError::from)

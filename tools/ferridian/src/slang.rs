@@ -92,15 +92,12 @@ pub fn download(repo: &Repo, version: &str, dest: &Path) -> anyhow::Result<PathB
 
 fn fetch(url: &str, to: &Path, expected: &str) -> anyhow::Result<()> {
     println!("     downloading {url}");
-    let agent = ureq::AgentBuilder::new().try_proxy_from_env(true).build();
-    let response = agent
-        .get(url)
+    // ureq reads the proxy from the environment by default.
+    let response = ureq::get(url)
         .call()
         .with_context(|| format!("downloading {url}"))?;
-    let total: Option<u64> = response
-        .header("Content-Length")
-        .and_then(|l| l.parse().ok());
-    let mut reader = response.into_reader();
+    let total = response.body().content_length();
+    let mut reader = response.into_body().into_reader();
     let mut file = fs::File::create(to).with_context(|| format!("creating {}", to.display()))?;
     let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
     let mut buf = vec![0u8; 1 << 16];

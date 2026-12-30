@@ -83,7 +83,8 @@ fn run() -> anyhow::Result<ExitCode> {
             let manifest: VersionManifest = ureq::get(&manifest_url)
                 .call()
                 .with_context(|| format!("fetching {manifest_url}"))?
-                .into_json()
+                .body_mut()
+                .read_json()
                 .context("parsing version manifest")?;
             let known_versions: KnownVersions = match fs::read_to_string(&known) {
                 Ok(text) => {
@@ -126,7 +127,8 @@ fn run() -> anyhow::Result<ExitCode> {
             let manifest: VersionManifest = ureq::get(&manifest_url)
                 .call()
                 .with_context(|| format!("fetching {manifest_url}"))?
-                .into_json()
+                .body_mut()
+                .read_json()
                 .context("parsing version manifest")?;
             let entry = manifest
                 .versions
@@ -136,7 +138,8 @@ fn run() -> anyhow::Result<ExitCode> {
             let detail: VersionDetail = ureq::get(&entry.url)
                 .call()
                 .with_context(|| format!("fetching {}", entry.url))?
-                .into_json()
+                .body_mut()
+                .read_json()
                 .with_context(|| format!("parsing version detail for {version}"))?;
             let client = &detail.downloads.client;
             println!(
@@ -146,6 +149,7 @@ fn run() -> anyhow::Result<ExitCode> {
             let mut reader = ureq::get(&client.url)
                 .call()
                 .with_context(|| format!("downloading {}", client.url))?
+                .into_body()
                 .into_reader();
             let mut bytes = Vec::with_capacity(client.size as usize);
             std::io::copy(&mut reader, &mut bytes).context("reading jar body")?;
