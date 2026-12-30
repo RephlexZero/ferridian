@@ -43,7 +43,7 @@ jobs:
       shim: ${{ steps.filter.outputs.shim }}
     steps:
       - uses: actions/checkout@v7
-      - uses: dorny/paths-filter@v3
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           filters: |
@@ -109,9 +109,9 @@ jobs:
           # Golden baselines live in git-lfs; the harness refuses to compare
           # against un-smudged pointer files.
           lfs: true
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Build pinned Mesa image (cached)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ci/mesa.Dockerfile
@@ -123,7 +123,7 @@ jobs:
       # from the runner, so they cache like any other job's. Keyed on what
       # changes the build environment; saved from main only.
       - name: Restore container build cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             target
@@ -145,7 +145,7 @@ jobs:
                       cargo run -p packc -- build packs/ferrous'
       - name: Save container build cache
         if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             target
