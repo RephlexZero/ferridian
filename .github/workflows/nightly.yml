@@ -39,6 +39,8 @@ jobs:
         with:
           components: rust-src
       - name: Tests under ASan/LSan
+        # The JVM round-trips are skipped: an uninstrumented java cannot load
+        # an ASan-built cdylib. ci.yml runs them on every change.
         env:
           RUSTFLAGS: -Zsanitizer=address
           RUSTDOCFLAGS: -Zsanitizer=address
@@ -49,6 +51,7 @@ jobs:
           -p ferridian-vk-layer
           -p ferridian-vk-rt
           -p ferridian-engine
+          -- --skip through_a_real_jvm
 
   # Synchronization validation on lavapipe: the slow VVL mode that catches
   # hazard bugs plain validation misses.
