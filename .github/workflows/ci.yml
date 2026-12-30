@@ -42,7 +42,7 @@ jobs:
       gpu: ${{ steps.filter.outputs.gpu }}
       shim: ${{ steps.filter.outputs.shim }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v3
         id: filter
         with:
@@ -68,7 +68,7 @@ jobs:
   rust:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       # The runner's rustup installs the toolchain rust-toolchain.toml pins
       # (with clippy and rustfmt) on first use.
       - run: rustup toolchain install
@@ -91,7 +91,7 @@ jobs:
     needs: rust
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
@@ -104,7 +104,7 @@ jobs:
     if: needs.changes.outputs.gpu == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           # Golden baselines live in git-lfs; the harness refuses to compare
           # against un-smudged pointer files.
@@ -153,7 +153,7 @@ jobs:
           key: gpu-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'ci/mesa.Dockerfile') }}-${{ github.sha }}
       - name: Upload failing renders + heatmaps
         if: failure()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: golden-failures
           path: target/golden-failures/
@@ -166,8 +166,8 @@ jobs:
     if: needs.changes.outputs.shim == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           # Minecraft 26.x requires Java 25 (see shim/gradle.properties).
