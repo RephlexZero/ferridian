@@ -8,8 +8,12 @@
 # builds this file through the Actions cache (ci.yml). The resolved versions
 # are recorded in /etc/ferridian-pins.txt. Bumping Mesa = move the snapshot +
 # re-bless goldens in one deliberate PR (see goldens/README.md).
+#
+# The base image is pinned too, to the last one published before the snapshot:
+# a newer base ships newer libc6/gcc-14-base than the snapshot has, and apt
+# won't downgrade them. Move both together.
 
-FROM ubuntu:24.04
+FROM ubuntu:noble-20261120.1@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 
 ARG SLANG_VERSION=2026.13
 # mesa-vulkan-drivers 25.2.8-0ubuntu0.24.04.5, VVL 1.3.275.0-1.
